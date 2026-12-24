@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#031a08">
+<title>戰鬥力探測器</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="nocam" hidden><p>未能開啟鏡頭<br><span id="nocamMsg"></span></p></div>
+
+  <!-- outside the lens: darkened -->
+  <svg id="maskSvg" aria-hidden="true"></svg>
+
+  <!-- the scouter lens -->
+  <div id="lens">
+    <div class="tint"></div>
+    <div class="scanlines"></div>
+    <div class="grid"></div>
+    <div class="glare"></div>
+
+    <svg id="hud" aria-hidden="true">
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="2.2" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <g id="deco" filter="url(#glow)"></g>
+      <g id="reticle" filter="url(#glow)">
+        <g id="brackets">
+          <path class="bk" data-c="tl"/>
+          <path class="bk" data-c="tr"/>
+          <path class="bk" data-c="bl"/>
+          <path class="bk" data-c="br"/>
+        </g>
+        <g id="cross">
+          <line/><line/><line/><line/>
+          <circle r="3"/>
+        </g>
+        <circle id="lockRing" class="lockring"/>
+        <g id="lockMarks"></g>
+      </g>
+    </svg>
+
+    <div id="status" class="hudtext">STANDBY</div>
+    <div id="readout" hidden>
+      <div id="rLabel">戰鬥力</div>
+      <div id="rPower">0</div>
+      <div id="rNameWrap"><span id="rNameLabel">目標</span><span id="rName"></span></div>
+      <div id="rNote"></div>
+    </div>
+    <div id="hint" class="hudtext">㩒一下畫面開始掃描</div>
+  </div>
+
+  <!-- lens outline drawn on top -->
+  <svg id="outlineSvg" aria-hidden="true"></svg>
+
+  <div id="bar">
+    <button id="switchBtn" class="sbtn" aria-label="切換前後鏡頭">🔄<span>轉鏡頭</span></button>
+    <button id="scanBtn" class="scanbtn" aria-label="掃描"><span class="ring"></span><span class="core">掃描</span></button>
+    <button id="soundBtn" class="sbtn" aria-pressed="true" aria-label="聲音開關">🔊<span>聲音</span></button>
+  </div>
+
+  <div id="startScreen">
+    <div class="card">
+      <div class="lensIcon" aria-hidden="true"></div>
+      <h1>戰鬥力探測器</h1>
+      <p>將畫面中央對準目標，<br>㩒一下開始掃描戰鬥力！</p>
+      <button id="startBtn" class="primary">▶ 啟動探測器</button>
+      <button id="noCamBtn" class="secondary">唔用鏡頭，直接試</button>
+      <p id="startMsg" class="msg"></p>
+      <p class="small">需要允許使用相機。建議將網頁「加入主畫面」以全螢幕使用。</p>
+    </div>
+  </div>
+</div>
+<script src="characters.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

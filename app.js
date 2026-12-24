@@ -1,0 +1,414 @@
+(() => {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const video = $('video'), lens = $('lens'), hud = $('hud'), reticle = $('reticle');
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+const state = {
+  facing: 'environment', stream: null, mirror: false,
+  phase: 'idle', // idle | focusing | scanning | locked
+  lastIdx: -1, sound: true, run: 0, demo: false,
+  L: null, // lens geometry
+};
+
+/* ---------------- Lens geometry ----------------
+   Rounded rectangle with the TOP-RIGHT corner cut off diagonally (缺角).
+   Seen from the wearer's side the earpiece is on the left, so the chamfer is on the
+   upper corner away from the earpiece (matches the original design, mirrored for the wearer's view). */
+function lensGeom() {
+  const W = window.innerWidth, H = window.innerHeight;
+  const portrait = H >= W;
+  const barTop = $('bar').getBoundingClientRect().top;
+  const safeT = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
+  let x, y, w, h;
+  if (portrait) {
+    x = W * 0.035; w = W * 0.93;
+    y = Math.max(safeT, 0) + H * 0.025;
+    h = Math.max(200, barTop - 14 - y);
+  } else {
+    x = W * 0.08; w = W * 0.84;
+    y = H * 0.05; h = Math.max(160, barTop - 10 - y);
+  }
+  const r = Math.min(w, h) * (portrait ? 0.07 : 0.09);
+  const cut = Math.min(w * 0.17, h * 0.13);
+  return { W, H, x, y, w, h, r, cut, portrait };
+}
+
+function lensPath(L) {
+  const { x, y, w, h, r, cut } = L;
+  const R = x + w, B = y + h;
+  const k = cut * 0.25; // slight rounding where the chamfer meets the edges
+  return [
+    `M ${x + r} ${y}`,
+    `L ${R - cut - k} ${y}`,
+    `Q ${R - cut} ${y} ${R - cut + k * 0.7} ${y + k * 0.7}`,
+    `L ${R - k * 0.7} ${y + cut - k * 0.7}`,
+    `Q ${R} ${y + cut} ${R} ${y + cut + k}`,
+    `L ${R} ${B - r}`,
+    `A ${r} ${r} 0 0 1 ${R - r} ${B}`,
+    `L ${x + r} ${B}`,
+    `A ${r} ${r} 0 0 1 ${x} ${B - r}`,
+    `L ${x} ${y + r}`,
+    `A ${r} ${r} 0 0 1 ${x + r} ${y}`,
+    'Z'
+  ].join(' ');
+}
+
+function el(name, attrs) { const e = document.createElementNS(SVGNS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+function layout() {
+  const L = state.L = lensGeom();
+  const d = lensPath(L);
+  const { W, H, x, y, w, h } = L;
+
+  // dark mask outside the lens
+  const mask = $('maskSvg');
+  mask.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  mask.innerHTML = '';
+  mask.appendChild(el('path', { d: `M0 0H${W}V${H}H0Z ` + d, fill: 'rgba(0,0,0,0.62)', 'fill-rule': 'evenodd' }));
+
+  // clip interior layers
+  const clip = `path('${d}')`;
+  lens.style.clipPath = clip; lens.style.webkitClipPath = clip;
+
+  // outline
+  const out = $('outlineSvg');
+  out.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  out.innerHTML = '';
+  out.appendChild(el('path', { d, fill: 'none', stroke: 'rgba(90,255,110,0.35)', 'stroke-width': 9, 'stroke-linejoin': 'round' }));
+  out.appendChild(el('path', { d, fill: 'none', stroke: '#9dff9f', 'stroke-width': 2.6, 'stroke-linejoin': 'round' }));
+
+  hud.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  drawDeco(L);
+  placeReticle(L);
+  placeText(L);
+}
+
+// alien-looking HUD glyphs like the ones drawn on the scouter display
+function drawDeco(L) {
+  const g = $('deco'); g.innerHTML = '';
+  const { x, y, w, h, cut } = L;
+  const s = Math.max(0.7, Math.min(1.4, w / 390));
+  const stroke = '#7dff86';
+  const add = (n, a) => { a.fill = a.fill || 'none'; if (n !== 'circle' || a.stroke) a.stroke = a.stroke || stroke; a['stroke-width'] = a['stroke-width'] || 3 * s; a['stroke-linecap'] = 'square'; g.appendChild(el(n, a)); };
+  // top row: ▶▶ ▮▮  (centre, clear of the status text and the chamfer)
+  const ty = y + (L.portrait ? h * 0.075 : h * 0.12), tx = L.portrait ? (x + w - L.cut - 92 * s) : (x + w * 0.62);
+  for (let i = 0; i < 2; i++) { const px = tx + i * 24 * s; add('path', { d: `M ${px} ${ty - 11 * s} L ${px + 16 * s} ${ty} L ${px} ${ty + 11 * s} Z`, fill: stroke, stroke: 'none' }); }
+  add('rect', { x: tx + 56 * s, y: ty - 13 * s, width: 5 * s, height: 26 * s, fill: stroke, stroke: 'none' });
+  add('rect', { x: tx + 66 * s, y: ty - 13 * s, width: 5 * s, height: 26 * s, fill: stroke, stroke: 'none' });
+  // left middle: ▮ ▶ arrow block
+  const ly = y + h * 0.47;
+  add('rect', { x: x + w * 0.07, y: ly - 26 * s, width: 16 * s, height: 52 * s, fill: stroke, stroke: 'none' });
+  add('path', { d: `M ${x + w * 0.07 + 24 * s} ${ly - 20 * s} L ${x + w * 0.07 + 52 * s} ${ly} L ${x + w * 0.07 + 24 * s} ${ly + 20 * s} Z`, fill: stroke, stroke: 'none' });
+  // right middle: ◀ triangle
+  const rmx = x + w * 0.90, rmy = y + h * 0.47;
+  add('path', { d: `M ${rmx} ${rmy - 20 * s} L ${rmx - 30 * s} ${rmy} L ${rmx} ${rmy + 20 * s} Z`, fill: stroke, stroke: 'none' });
+  // bottom: ▲
+  const by = y + h * 0.93;
+  add('path', { d: `M ${x + w * 0.5} ${by - 22 * s} L ${x + w * 0.5 + 22 * s} ${by + 12 * s} L ${x + w * 0.5 - 22 * s} ${by + 12 * s} Z`, fill: stroke, stroke: 'none' });
+  g.setAttribute('opacity', '0.85');
+}
+
+let center = { cx: 0, cy: 0, size: 80 };
+function placeReticle(L) {
+  const { x, y, w, h } = L;
+  const cx = x + w / 2, cy = y + h * 0.46;
+  const size = Math.min(w * 0.62, h * 0.36);
+  center = { cx, cy, size };
+  const bk = size / 2, arm = size * 0.22;
+  const paths = {
+    tl: `M ${-bk + arm} ${-bk} H ${-bk} V ${-bk + arm}`,
+    tr: `M ${bk - arm} ${-bk} H ${bk} V ${-bk + arm}`,
+    bl: `M ${-bk + arm} ${bk} H ${-bk} V ${bk - arm}`,
+    br: `M ${bk - arm} ${bk} H ${bk} V ${bk - arm}`,
+  };
+  document.querySelectorAll('#brackets .bk').forEach(p => p.setAttribute('d', paths[p.dataset.c]));
+  const lines = $('cross').querySelectorAll('line');
+  const gap = size * 0.08, len = size * 0.12;
+  const seg = [[-gap - len, 0, -gap, 0], [gap, 0, gap + len, 0], [0, -gap - len, 0, -gap], [0, gap, 0, gap + len]];
+  lines.forEach((l, i) => { l.setAttribute('x1', seg[i][0]); l.setAttribute('y1', seg[i][1]); l.setAttribute('x2', seg[i][2]); l.setAttribute('y2', seg[i][3]); });
+  $('lockRing').setAttribute('r', size * 0.40);
+  const lm = $('lockMarks'); lm.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + i * Math.PI / 2, rr = size * 0.5;
+    lm.appendChild(el('rect', { x: Math.cos(a) * rr - 3, y: Math.sin(a) * rr - 3, width: 6, height: 6, transform: `rotate(45 ${Math.cos(a) * rr} ${Math.sin(a) * rr})` }));
+  }
+  lm.style.display = reticle.classList.contains('locked') ? '' : 'none';
+  reticle.setAttribute('transform', `translate(${cx} ${cy})`);
+  applyBracketScale(bracketScale);
+}
+
+let bracketScale = 1;
+function applyBracketScale(s) {
+  bracketScale = s;
+  $('brackets').setAttribute('transform', `scale(${s})`);
+}
+
+function placeText(L) {
+  const { x, y, w, h, cut } = L;
+  const st = $('status');
+  st.style.left = (x + w * 0.07) + 'px';
+  st.style.top = (y + h * 0.075 - 10) + 'px';
+  const hint = $('hint');
+  hint.style.left = '0px'; hint.style.right = '0px'; hint.style.textAlign = 'center';
+  hint.style.top = (y + h * 0.80) + 'px';
+  const ro = $('readout');
+  if (L.portrait) {
+    ro.style.left = (x + w * 0.08) + 'px';
+    ro.style.top = (y + h * 0.665) + 'px';
+    ro.style.maxWidth = (w * 0.86) + 'px';
+    $('rPower').style.fontSize = Math.round(Math.min(w * 0.17, 72)) + 'px';
+  } else {
+    ro.style.left = (x + w * 0.64) + 'px';
+    ro.style.top = (y + h * 0.50) + 'px';
+    ro.style.maxWidth = (w * 0.34) + 'px';
+    $('rPower').style.fontSize = Math.round(Math.min(h * 0.17, 56)) + 'px';
+  }
+}
+
+/* ---------------- Camera ---------------- */
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('此瀏覽器不支援鏡頭（請確認用 https 連結開啟）');
+  stopCamera();
+  const f = state.facing;
+  const tries = [
+    { video: { facingMode: { ideal: f }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+    { video: { facingMode: f }, audio: false },
+    { video: true, audio: false },
+  ];
+  let stream = null, err = null;
+  for (const c of tries) { try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) { err = e; if (e && e.name === 'NotAllowedError') break; } }
+  if (!stream) throw err || new Error('無法開啟鏡頭');
+  state.stream = stream;
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) {}
+  const st = stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
+  state.mirror = st.facingMode ? st.facingMode === 'user' : f === 'user';
+  video.classList.toggle('mirror', state.mirror);
+  $('nocam').hidden = true;
+}
+
+function stopCamera() {
+  if (state.stream) { state.stream.getTracks().forEach(t => t.stop()); state.stream = null; }
+}
+
+/* ---------------- Sound (Web Audio synthesis of 「カッ ピピピピ…」) ---------------- */
+let actx = null;
+function audio() {
+  if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+  return actx;
+}
+function beep(t, freq, dur, gain, type) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type || 'square'; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.004);
+  g.gain.setValueAtTime(gain, t + dur * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+// returns duration in seconds
+function playScanSound() {
+  if (!state.sound || !audio()) return 1.6;
+  const t0 = actx.currentTime + 0.02;
+  // 「カッ」: short noisy click + a falling blip
+  const n = Math.floor(actx.sampleRate * 0.05), buf = actx.createBuffer(1, n, actx.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+  const ng = actx.createGain(); ng.gain.value = 0.5;
+  src.connect(bp).connect(ng).connect(actx.destination); src.start(t0);
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.type = 'square'; o.frequency.setValueAtTime(900, t0); o.frequency.exponentialRampToValueAtTime(420, t0 + 0.06);
+  og.gain.setValueAtTime(0.18, t0); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+  o.connect(og).connect(actx.destination); o.start(t0); o.stop(t0 + 0.08);
+  // 「ピピピピ…」: rapid high beeps, rising slightly in pitch groups
+  let t = t0 + 0.17; const step = 0.072, count = 18;
+  for (let i = 0; i < count; i++) {
+    const f = 2300 + (i % 6) * 90 + Math.floor(i / 6) * 160;
+    beep(t, f, 0.042, 0.11, 'square');
+    beep(t, f * 2, 0.03, 0.025, 'sine');
+    t += step;
+  }
+  return (t - t0) + 0.05;
+}
+function playLockSound() {
+  if (!state.sound || !audio()) return;
+  const t0 = actx.currentTime + 0.01;
+  beep(t0, 1500, 0.09, 0.14, 'square');
+  beep(t0 + 0.11, 3000, 0.22, 0.14, 'square');
+}
+function playTick() {
+  if (!state.sound || !actx) return;
+  beep(actx.currentTime, 3600, 0.02, 0.03, 'square');
+}
+
+/* ---------------- Scan sequence ---------------- */
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function setStatus(txt, jp) { const s = $('status'); s.textContent = txt; s.classList.toggle('jp', !!jp); }
+function setReticle(cls) { reticle.classList.remove('idle', 'focusing', 'locked'); if (cls) reticle.classList.add(cls); $('lockMarks').style.display = cls === 'locked' ? '' : 'none'; }
+
+function animateScale(from, to, ms, run) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (run !== state.run) return res();
+      const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+      applyBracketScale(from + (to - from) * e);
+      if (p < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function pickCharacter() {
+  const list = window.SCOUTER_CHARACTERS;
+  let i;
+  do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && (i === state.lastIdx || (state.lastIdx >= 0 && list[i].name === list[state.lastIdx].name)));
+  state.lastIdx = i;
+  return list[i];
+}
+
+function fmt(n) { return n.toLocaleString('en-US'); }
+
+async function countUp(c, run) {
+  const out = $('rPower'); out.classList.add('counting');
+  const target = c.power, ms = 900, t0 = performance.now();
+  let lastTick = 0;
+  return new Promise(res => {
+    const step = (now) => {
+      if (run !== state.run) return res();
+      const p = Math.min(1, (now - t0) / ms);
+      let v = Math.round(target * (1 - Math.pow(1 - p, 2)));
+      if (p < 1 && target > 50) { const mag = Math.pow(10, Math.max(0, String(target).length - 3)); v = Math.round(v / mag) * mag; }
+      out.textContent = (c.prefix ? c.prefix + ' ' : '') + fmt(v);
+      if (now - lastTick > 70) { playTick(); lastTick = now; }
+      if (p < 1) requestAnimationFrame(step); else { out.textContent = (c.prefix ? c.prefix + ' ' : '') + fmt(target); out.classList.remove('counting'); res(); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+async function scan() {
+  if (state.phase === 'focusing' || state.phase === 'scanning') return;
+  audio();
+  const run = ++state.run;
+  $('readout').hidden = true; $('readout').classList.remove('show');
+  $('hint').hidden = true;
+  $('scanBtn').disabled = true;
+
+  // 1. 對焦
+  state.phase = 'focusing';
+  lens.classList.remove('locked'); lens.classList.add('scanning');
+  setReticle('focusing'); setStatus('對焦中…', true);
+  applyBracketScale(1.9);
+  await animateScale(1.9, 1.25, 380, run);
+  await animateScale(1.25, 1.45, 160, run);
+  await animateScale(1.45, 1.0, 300, run);
+  if (run !== state.run) return;
+
+  // 2. 掃描聲 「カッ ピピピピ…」
+  state.phase = 'scanning';
+  setStatus('掃描中　ピッ…', true);
+  const dur = playScanSound();
+  await animateScale(1.0, 0.92, 120, run);
+  await sleep(dur * 1000 - 120);
+  if (run !== state.run) return;
+
+  // 3. 鎖定
+  state.phase = 'locked';
+  lens.classList.remove('scanning'); lens.classList.add('locked');
+  setReticle('locked'); setStatus('LOCK　鎖定', true);
+  playLockSound();
+  await animateScale(0.92, 1.0, 120, run);
+  await sleep(420);
+  if (run !== state.run) return;
+
+  // 4. 戰鬥力 + 名稱
+  const c = pickCharacter();
+  const ro = $('readout');
+  $('rPower').textContent = '0';
+  $('rName').textContent = c.name + (c.alt ? '（' + c.alt + '）' : '');
+  $('rNote').textContent = c.form || '';
+  ro.hidden = false; ro.classList.add('show');
+  await countUp(c, run);
+  if (run !== state.run) return;
+  setStatus('LOCKED　已鎖定', true);
+  $('scanBtn').disabled = false;
+  $('hint').hidden = true;
+}
+
+function resetIdle() {
+  state.run++;
+  state.phase = 'idle';
+  setReticle('idle'); applyBracketScale(1.35);
+  setStatus('STANDBY');
+  lens.classList.remove('scanning', 'locked');
+  $('readout').hidden = true;
+  $('hint').textContent = '㩒一下畫面開始掃描'; $('hint').hidden = false;
+  $('scanBtn').disabled = false;
+}
+
+/* ---------------- UI events ---------------- */
+async function begin(useCam) {
+  audio(); // unlock audio on user gesture (iOS)
+  $('startMsg').textContent = '';
+  if (useCam) {
+    $('startBtn').disabled = true;
+    try { await startCamera(); }
+    catch (e) {
+      $('startBtn').disabled = false;
+      const name = e && e.name;
+      $('startMsg').textContent = name === 'NotAllowedError' ? '未獲准使用相機。請喺瀏覽器設定允許相機，或者揀「唔用鏡頭」。'
+        : '開唔到鏡頭：' + ((e && e.message) || name || '未知錯誤');
+      return;
+    }
+  } else {
+    state.demo = true;
+    $('nocam').hidden = false; $('nocam').querySelector('p').firstChild.nodeValue = '示範模式'; $('nocamMsg').textContent = '（冇使用鏡頭）';
+    $('switchBtn').disabled = true;
+  }
+  $('startScreen').hidden = true;
+  layout(); resetIdle();
+}
+
+$('startBtn').addEventListener('click', () => begin(true));
+$('noCamBtn').addEventListener('click', () => begin(false));
+$('scanBtn').addEventListener('click', (e) => { e.stopPropagation(); scan(); });
+$('app').addEventListener('click', (e) => {
+  if (!$('startScreen').hidden) return;
+  if (e.target.closest('#bar') || e.target.closest('#startScreen')) return;
+  scan();
+});
+$('switchBtn').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (state.demo) return;
+  state.facing = state.facing === 'environment' ? 'user' : 'environment';
+  try { await startCamera(); } catch (err) { $('nocam').hidden = false; $('nocamMsg').textContent = '切換鏡頭失敗'; }
+});
+$('soundBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  state.sound = !state.sound;
+  $('soundBtn').setAttribute('aria-pressed', String(state.sound));
+  $('soundBtn').firstChild.nodeValue = state.sound ? '🔊' : '🔇';
+  if (state.sound) audio();
+});
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('startScreen').hidden === false && !state.demo && state.stream) {
+    const live = state.stream.getVideoTracks().some(t => t.readyState === 'live');
+    if (!live) startCamera().catch(() => {});
+    else video.play().catch(() => {});
+  }
+});
+// stop double-tap zoom
+document.addEventListener('dblclick', (e) => e.preventDefault());
+
+layout();
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+window.__scouter = { state, scan, layout };
+})();

@@ -1,0 +1,35 @@
+// 龍珠Z 人物戰鬥力（只收錄原作漫畫／電視動畫中探測器讀出或角色講出嘅數值）
+// name: 顯示名稱（繁體中文）；hk: 香港官方譯名（如有不同）；power: 戰鬥力；prefix: 顯示前綴（例如「超過」）
+// form: 狀態／形態說明；src: 出處
+window.SCOUTER_CHARACTERS = [
+  { name: "地球農夫", power: 5, form: "拉帝茲初到地球時", src: "漫畫 Vol.17 #195" },
+  { name: "孫悟空", power: 416, form: "除下負重衫（拉帝茲戰）", src: "漫畫 Vol.17 #199" },
+  { name: "孫悟空", power: 924, prefix: "超過", form: "龜派氣功（拉帝茲戰）", src: "漫畫 Vol.17 #201" },
+  { name: "孫悟空", power: 5000, form: "壓抑戰鬥力，趕往戰場", src: "漫畫 Vol.19 #222" },
+  { name: "孫悟空", power: 8000, prefix: "超過", form: "對比達全力應戰", src: "漫畫 Vol.19 #224" },
+  { name: "孫悟空", power: 21000, prefix: "超過", form: "界王拳三倍（電視動畫讀數；漫畫為 17,000 至 21,000 以上）", src: "電視動畫 第30集" },
+  { name: "孫悟空", power: 5000, form: "壓抑戰鬥力，剛到納美克星", src: "漫畫 Vol.24 #279" },
+  { name: "孫悟空", power: 180000, form: "界王拳（對傑紐隊長）", src: "漫畫 Vol.24 #285" },
+  { name: "笛子魔童", hk: "笛子魔童", alt: "比克", power: 408, form: "除下負重衫（拉帝茲戰）", src: "漫畫 Vol.17 #199" },
+  { name: "笛子魔童", alt: "比克", power: 1330, form: "魔貫光殺砲（拉帝茲戰）", src: "漫畫 Vol.17 #201" },
+  { name: "笛子魔童", alt: "比克", power: 329, form: "拉帝茲戰後，莊子掃描", src: "漫畫 Vol.18 #209" },
+  { name: "孫悟飯", power: 710, form: "困喺拉帝茲太空艙", src: "漫畫 Vol.17 #199" },
+  { name: "孫悟飯", power: 1307, form: "憤怒衝向拉帝茲", src: "漫畫 Vol.17 #203" },
+  { name: "孫悟飯", power: 2800, form: "魔閃光（對立巴）", src: "漫畫 Vol.19 #223" },
+  { name: "孫悟飯", power: 1500, form: "納美克星，對菲利士兵", src: "漫畫 Vol.21 #248" },
+  { name: "無限", alt: "克林", power: 206, form: "拉帝茲戰後，莊子掃描", src: "漫畫 Vol.18 #209" },
+  { name: "無限", alt: "克林", power: 1500, form: "納美克星，對菲利士兵", src: "漫畫 Vol.21 #248" },
+  { name: "天津飯", power: 250, form: "拉帝茲戰後，莊子掃描", src: "漫畫 Vol.18 #209" },
+  { name: "阿樂", alt: "樂平", power: 177, form: "拉帝茲戰後，莊子掃描", src: "漫畫 Vol.18 #209" },
+  { name: "龜仙人", power: 139, form: "拉帝茲戰後，莊子掃描", src: "漫畫 Vol.18 #209" },
+  { name: "拉帝茲", hk: "拿迪斯", power: 1200, form: "與培植人相同戰鬥力", src: "漫畫 Vol.18 #215" },
+  { name: "培植人", alt: "栽培人", power: 1200, form: "對地球戰士", src: "漫畫 Vol.18 #215" },
+  { name: "比達", power: 18000, form: "地球篇實力（薩波提及喬依與其相若）", src: "漫畫 Vol.21 #249" },
+  { name: "比達", power: 24000, form: "納美克星，擊敗喬依後", src: "漫畫 Vol.21 #249" },
+  { name: "喬依", power: 18000, form: "納美克星", src: "漫畫 Vol.21 #249" },
+  { name: "尼路", power: 42000, form: "對菲利", src: "漫畫 Vol.24 #286" },
+  { name: "傑紐隊長", power: 120000, form: "最高戰鬥力", src: "漫畫 Vol.24 #285" },
+  { name: "傑紐隊長", power: 23000, form: "換到孫悟空身體後", src: "漫畫 Vol.24 #288" },
+  { name: "菲利", power: 530000, form: "第一形態", src: "漫畫 Vol.24 #286" },
+  { name: "菲利", power: 1000000, prefix: "超過", form: "第二形態", src: "漫畫 Vol.25 #296" }
+];
