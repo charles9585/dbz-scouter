@@ -20,17 +20,19 @@ function lensGeom() {
   const portrait = H >= W;
   const barTop = $('bar').getBoundingClientRect().top;
   const safeT = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
-  let x, y, w, h;
-  if (portrait) {
-    x = W * 0.035; w = W * 0.93;
-    y = Math.max(safeT, 0) + H * 0.025;
-    h = Math.max(200, barTop - 14 - y);
-  } else {
-    x = W * 0.08; w = W * 0.84;
-    y = H * 0.05; h = Math.max(160, barTop - 10 - y);
-  }
-  const r = Math.min(w, h) * (portrait ? 0.07 : 0.09);
-  const cut = Math.min(w * 0.17, h * 0.13);
+  const RATIO = 1.5; // original lens: landscape rounded rectangle, about 1.5 : 1
+  const top = Math.max(safeT, 0) + 8, bottom = barTop - 12;
+  // landscape lens, centred on the screen centre so the reticle stays on the target
+  let w = portrait ? W * 0.94 : Math.min(W * 0.62, H * 1.25);
+  let h = w / RATIO;
+  const maxH = bottom - top;
+  if (h > maxH) { h = maxH; w = h * RATIO; }
+  const x = (W - w) / 2;
+  let y = H / 2 - h / 2;
+  if (y + h > bottom) y = bottom - h;
+  if (y < top) y = top;
+  const r = h * 0.12;   // moderately rounded corners
+  const cut = h * 0.24; // diagonal 缺角 at the top-right
   return { W, H, x, y, w, h, r, cut, portrait };
 }
 
@@ -87,33 +89,34 @@ function layout() {
 // alien-looking HUD glyphs like the ones drawn on the scouter display
 function drawDeco(L) {
   const g = $('deco'); g.innerHTML = '';
-  const { x, y, w, h, cut } = L;
-  const s = Math.max(0.7, Math.min(1.4, w / 390));
+  const { x, y, w, h } = L;
+  const s = Math.max(0.6, Math.min(1.3, h / 250));
   const stroke = '#7dff86';
   const add = (n, a) => { a.fill = a.fill || 'none'; if (n !== 'circle' || a.stroke) a.stroke = a.stroke || stroke; a['stroke-width'] = a['stroke-width'] || 3 * s; a['stroke-linecap'] = 'square'; g.appendChild(el(n, a)); };
-  // top row: ▶▶ ▮▮  (centre, clear of the status text and the chamfer)
-  const ty = y + (L.portrait ? h * 0.075 : h * 0.12), tx = L.portrait ? (x + w - L.cut - 92 * s) : (x + w * 0.62);
-  for (let i = 0; i < 2; i++) { const px = tx + i * 24 * s; add('path', { d: `M ${px} ${ty - 11 * s} L ${px + 16 * s} ${ty} L ${px} ${ty + 11 * s} Z`, fill: stroke, stroke: 'none' }); }
-  add('rect', { x: tx + 56 * s, y: ty - 13 * s, width: 5 * s, height: 26 * s, fill: stroke, stroke: 'none' });
-  add('rect', { x: tx + 66 * s, y: ty - 13 * s, width: 5 * s, height: 26 * s, fill: stroke, stroke: 'none' });
+  // top row: ▶▶ ▮▮  (right of centre, clear of the status text and the chamfer)
+  const ty = y + h * 0.11, tx = x + w * 0.56;
+  for (let i = 0; i < 2; i++) { const px = tx + i * 22 * s; add('path', { d: 'M ' + px + ' ' + (ty - 9 * s) + ' L ' + (px + 14 * s) + ' ' + ty + ' L ' + px + ' ' + (ty + 9 * s) + ' Z', fill: stroke, stroke: 'none' }); }
+  add('rect', { x: tx + 50 * s, y: ty - 11 * s, width: 4.5 * s, height: 22 * s, fill: stroke, stroke: 'none' });
+  add('rect', { x: tx + 59 * s, y: ty - 11 * s, width: 4.5 * s, height: 22 * s, fill: stroke, stroke: 'none' });
   // left middle: ▮ ▶ arrow block
-  const ly = y + h * 0.47;
-  add('rect', { x: x + w * 0.07, y: ly - 26 * s, width: 16 * s, height: 52 * s, fill: stroke, stroke: 'none' });
-  add('path', { d: `M ${x + w * 0.07 + 24 * s} ${ly - 20 * s} L ${x + w * 0.07 + 52 * s} ${ly} L ${x + w * 0.07 + 24 * s} ${ly + 20 * s} Z`, fill: stroke, stroke: 'none' });
+  const ly = y + h * 0.47, lx = x + w * 0.05;
+  add('rect', { x: lx, y: ly - 18 * s, width: 11 * s, height: 36 * s, fill: stroke, stroke: 'none' });
+  add('path', { d: 'M ' + (lx + 17 * s) + ' ' + (ly - 14 * s) + ' L ' + (lx + 37 * s) + ' ' + ly + ' L ' + (lx + 17 * s) + ' ' + (ly + 14 * s) + ' Z', fill: stroke, stroke: 'none' });
   // right middle: ◀ triangle
-  const rmx = x + w * 0.90, rmy = y + h * 0.47;
-  add('path', { d: `M ${rmx} ${rmy - 20 * s} L ${rmx - 30 * s} ${rmy} L ${rmx} ${rmy + 20 * s} Z`, fill: stroke, stroke: 'none' });
-  // bottom: ▲
-  const by = y + h * 0.93;
-  add('path', { d: `M ${x + w * 0.5} ${by - 22 * s} L ${x + w * 0.5 + 22 * s} ${by + 12 * s} L ${x + w * 0.5 - 22 * s} ${by + 12 * s} Z`, fill: stroke, stroke: 'none' });
+  const rmx = x + w * 0.95, rmy = y + h * 0.47;
+  add('path', { d: 'M ' + rmx + ' ' + (rmy - 14 * s) + ' L ' + (rmx - 21 * s) + ' ' + rmy + ' L ' + rmx + ' ' + (rmy + 14 * s) + ' Z', fill: stroke, stroke: 'none' });
+  // bottom right: ▲
+  const bx = x + w * 0.86, by = y + h * 0.88;
+  add('path', { d: 'M ' + bx + ' ' + (by - 12 * s) + ' L ' + (bx + 13 * s) + ' ' + (by + 8 * s) + ' L ' + (bx - 13 * s) + ' ' + (by + 8 * s) + ' Z', fill: stroke, stroke: 'none' });
   g.setAttribute('opacity', '0.85');
 }
 
 let center = { cx: 0, cy: 0, size: 80 };
 function placeReticle(L) {
-  const { x, y, w, h } = L;
-  const cx = x + w / 2, cy = y + h * 0.46;
-  const size = Math.min(w * 0.62, h * 0.36);
+  const { x, y, w, h, W: W0, H: H0 } = L;
+  // centred on the target at the screen centre (the lens is centred there too)
+  const cx = W0 / 2, cy = H0 / 2;
+  const size = Math.min(w * 0.25, h * 0.28);
   center = { cx, cy, size };
   const bk = size / 2, arm = size * 0.22;
   const paths = {
@@ -145,25 +148,28 @@ function applyBracketScale(s) {
 }
 
 function placeText(L) {
-  const { x, y, w, h, cut } = L;
+  const { x, y, w, h } = L;
   const st = $('status');
   st.style.left = (x + w * 0.07) + 'px';
-  st.style.top = (y + h * 0.075 - 10) + 'px';
+  st.style.top = (y + h * 0.11 - 9) + 'px';
+  st.style.fontSize = Math.round(Math.max(11, Math.min(15, h * 0.058))) + 'px';
   const hint = $('hint');
-  hint.style.left = '0px'; hint.style.right = '0px'; hint.style.textAlign = 'center';
-  hint.style.top = (y + h * 0.80) + 'px';
+  hint.style.left = x + 'px'; hint.style.right = 'auto'; hint.style.width = w + 'px'; hint.style.textAlign = 'center';
+  hint.style.fontSize = Math.round(Math.max(12, Math.min(16, h * 0.062))) + 'px';
+  hint.style.top = (y + h * 0.84) + 'px';
+  // readout: compact block along the bottom of the lens, below the reticle
   const ro = $('readout');
-  if (L.portrait) {
-    ro.style.left = (x + w * 0.08) + 'px';
-    ro.style.top = (y + h * 0.665) + 'px';
-    ro.style.maxWidth = (w * 0.86) + 'px';
-    $('rPower').style.fontSize = Math.round(Math.min(w * 0.17, 72)) + 'px';
-  } else {
-    ro.style.left = (x + w * 0.64) + 'px';
-    ro.style.top = (y + h * 0.50) + 'px';
-    ro.style.maxWidth = (w * 0.34) + 'px';
-    $('rPower').style.fontSize = Math.round(Math.min(h * 0.17, 56)) + 'px';
-  }
+  ro.classList.add('compact');
+  ro.style.left = (x + w * 0.05) + 'px';
+  ro.style.width = (w * 0.88) + 'px';
+  ro.style.maxWidth = (w * 0.88) + 'px';
+  ro.style.top = 'auto';
+  ro.style.bottom = (L.H - (y + h) + h * 0.035) + 'px';
+  const k = h / 244;
+  $('rLabel').style.fontSize = Math.round(Math.max(10, 12 * k)) + 'px';
+  $('rPower').style.fontSize = Math.round(Math.max(20, Math.min(38, 30 * k))) + 'px';
+  $('rName').style.fontSize = Math.round(Math.max(13, Math.min(22, 18 * k))) + 'px';
+  $('rNote').style.fontSize = Math.round(Math.max(10, Math.min(13, 11 * k))) + 'px';
 }
 
 /* ---------------- Camera ---------------- */

@@ -48,7 +48,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 #status.jp{font-family:var(--cjk);letter-spacing:.2em}
 #hint{font-family:var(--cjk);letter-spacing:.08em;font-size:16px;color:#c8ffcf;text-shadow:0 0 4px #003a0c,0 0 8px #003a0c,0 0 12px rgba(0,40,10,.9);animation:blink 1.6s steps(2,start) infinite}
 @keyframes blink{50%{opacity:.25}}
-#hint[hidden],#readout[hidden]{display:none}
+#hint[hidden],#readout[hidden],#readout.compact[hidden]{display:none}
 
 #readout{position:absolute;color:var(--g);padding:8px 12px 10px;border-radius:8px;
   background:linear-gradient(90deg, rgba(0,45,10,.62), rgba(0,45,10,.42) 70%, rgba(0,45,10,0));text-shadow:0 0 6px rgba(80,255,110,.9),0 0 16px rgba(40,220,70,.6)}
@@ -92,6 +92,16 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 button.primary,button.secondary{display:block;width:100%;margin:12px 0 0;padding:14px;border-radius:12px;font-size:19px;font-weight:700;font-family:var(--cjk)}
 button.primary{border:none;background:linear-gradient(#7dff8a,#22c23e);color:#03240a}
 button.secondary{border:1.5px solid rgba(120,255,140,.8);background:transparent;color:#b9ffc2}
+
+/* compact readout for the landscape lens: stacked rows along the bottom of the lens */
+#readout.compact{display:block;padding:3px 10px 4px;border-radius:6px;
+  background:linear-gradient(90deg, rgba(0,45,10,.72), rgba(0,45,10,.58) 80%, rgba(0,45,10,.18))}
+#readout.compact #rLabel{display:inline-block;letter-spacing:.25em;line-height:1.2;margin-right:8px;vertical-align:baseline}
+#readout.compact #rPower{display:inline-block;white-space:nowrap;vertical-align:baseline}
+#readout.compact #rNameWrap{margin-top:1px;gap:6px}
+#readout.compact #rNameLabel{font-size:10px;padding:0 4px}
+#readout.compact #rName{line-height:1.2}
+#readout.compact #rNote{margin-top:0;line-height:1.2}
 
 @media (orientation: landscape) {
   #rName{font-size:20px}
