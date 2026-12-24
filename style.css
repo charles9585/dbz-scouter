@@ -152,3 +152,42 @@ button.secondary{border:1.5px solid rgba(120,255,140,.8);background:transparent;
 @media (orientation: portrait) {
   #rotatePrompt{display:flex}
 }
+
+/* v5: four buttons on the right (掃描、轉鏡頭、聲音、收集) */
+#bar{gap:12px}
+
+/* v5: result blinks before returning to idle */
+#readout.blinkOff,#lockRing.blinkOff,#lockMarks.blinkOff{opacity:0!important}
+
+/* v5: collection list */
+#collectPanel{position:absolute;inset:0;z-index:20;display:flex;align-items:stretch;
+  padding:calc(var(--safe-t) + 10px) calc(var(--safe-r) + 10px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 10px);
+  background:rgba(0,12,4,.8);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+#collectPanel[hidden]{display:none}
+.collectCard{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 14px 10px;color:#c9ffd0;
+  background:rgba(3,30,9,.95);border:2px solid var(--g);border-radius:16px;box-shadow:0 0 26px rgba(60,255,90,.35);
+  clip-path:polygon(0 0,100% 0,100% 100%,30px 100%,0 calc(100% - 30px))}
+.collectHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:2px 6px 6px;border-bottom:1.5px solid rgba(120,255,140,.4)}
+.collectHead h2{margin:0;font-size:20px;letter-spacing:.14em;color:#b6ffbe;text-shadow:0 0 8px rgba(80,255,110,.7)}
+#collectCount{font-size:15px;letter-spacing:.06em;color:#e2ffe6;white-space:nowrap}
+#collectGrid{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 6px 14px 4px;align-content:start}
+.cItem{position:relative;display:flex;align-items:center;justify-content:center;min-height:46px;padding:6px 6px;border-radius:10px;white-space:nowrap;
+  border:1.5px solid rgba(120,255,140,.45);text-align:center;font-weight:800;font-size:17px;line-height:1.25;letter-spacing:.04em}
+.cItem .mk{position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:13px;font-weight:700;opacity:.9}
+.cItem.seen{color:#fff;border-color:rgba(210,255,215,.95);background:rgba(40,170,60,.32);text-shadow:0 0 8px rgba(190,255,200,.75)}
+.cItem.unseen{color:#93ab98;border-color:rgba(120,255,140,.22);background:rgba(0,30,8,.45)}
+.collectSide{flex:none;width:92px;margin-left:8px;display:flex;align-items:center;justify-content:center}
+#collectClose{width:74px;height:64px}
+@media (orientation: landscape) and (max-height: 340px) {
+  #bar{gap:8px}
+  #bar .scanbtn{width:74px;height:74px}
+  #bar .scanbtn .core{inset:8px;font-size:18px}
+  #bar .sbtn{height:48px;font-size:18px}
+  #collectGrid{gap:6px}
+  .cItem{min-height:40px;font-size:15px}
+  .cItem .mk{left:6px;font-size:12px}
+}
+@media (orientation: landscape) and (max-width: 720px) {
+  #collectGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

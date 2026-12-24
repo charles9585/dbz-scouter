@@ -304,6 +304,7 @@ async function scan() {
   if (state.phase === 'focusing' || state.phase === 'scanning') return;
   audio();
   const run = ++state.run;
+  cancelAutoClear();
   $('readout').hidden = true; $('readout').classList.remove('show');
   $('hint').hidden = true;
   $('scanBtn').disabled = true;
@@ -342,15 +343,72 @@ async function scan() {
   $('rName').textContent = c.name + (c.alt ? '（' + c.alt + '）' : '');
   $('rNote').textContent = c.form || '';
   ro.hidden = false; ro.classList.add('show');
+  markSeen(c.name); // collected as soon as the result appears
   await countUp(c, run);
   if (run !== state.run) return;
   setStatus('LOCKED　已鎖定', true);
   $('scanBtn').disabled = false;
   $('hint').hidden = true;
+  scheduleAutoClear(run);
 }
+
+/* ---------------- Auto-clear (v5) ----------------
+   5 s after the result is fully shown, the detected info blinks 5 times (0.4 s each), then back to idle. */
+const HOLD_MS = 5000, BLINK_MS = 400, BLINKS = 5;
+let clearTimers = [];
+function cancelAutoClear() {
+  clearTimers.forEach(clearTimeout); clearTimers = [];
+  [$('readout'), $('lockRing'), $('lockMarks')].forEach(e => e.classList.remove('blinkOff'));
+}
+function setBlink(off) { [$('readout'), $('lockRing'), $('lockMarks')].forEach(e => e.classList.toggle('blinkOff', off)); }
+function scheduleAutoClear(run) {
+  cancelAutoClear();
+  const at = (ms, fn) => clearTimers.push(setTimeout(() => { if (run === state.run) fn(); }, ms));
+  for (let i = 0; i < BLINKS; i++) {
+    at(HOLD_MS + i * BLINK_MS, () => setBlink(true));                 // off
+    at(HOLD_MS + i * BLINK_MS + BLINK_MS / 2, () => setBlink(false));  // on
+  }
+  at(HOLD_MS + BLINKS * BLINK_MS, () => resetIdle());
+}
+
+/* ---------------- Collection (v5) ---------------- */
+const SEEN_KEY = 'dbz-scouter-seen-v1';
+function roster() { // unique characters, in the order they first appear in the data
+  const seen = new Set(), out = [];
+  for (const c of window.SCOUTER_CHARACTERS) if (!seen.has(c.name)) { seen.add(c.name); out.push(c); }
+  return out;
+}
+function loadSeen() {
+  try { const a = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'); return new Set(Array.isArray(a) ? a : []); }
+  catch (e) { return new Set(); }
+}
+const seenChars = loadSeen();
+function markSeen(name) {
+  if (seenChars.has(name)) return;
+  seenChars.add(name);
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenChars])); } catch (e) {}
+}
+function renderCollection() {
+  const list = roster(), grid = $('collectGrid');
+  grid.innerHTML = '';
+  let n = 0;
+  for (const c of list) {
+    const got = seenChars.has(c.name); if (got) n++;
+    const d = document.createElement('div');
+    d.className = 'cItem ' + (got ? 'seen' : 'unseen');
+    d.dataset.name = c.name;
+    if (got) { const m = document.createElement('span'); m.className = 'mk'; m.textContent = '✓'; d.appendChild(m); }
+    const t = document.createElement('span'); t.textContent = c.name + (c.alt ? '（' + c.alt + '）' : ''); d.appendChild(t);
+    grid.appendChild(d);
+  }
+  $('collectCount').textContent = '已收集 ' + n + '／' + list.length;
+}
+function openCollection() { renderCollection(); $('collectGrid').scrollTop = 0; $('collectPanel').hidden = false; }
+function closeCollection() { $('collectPanel').hidden = true; }
 
 function resetIdle() {
   state.run++;
+  cancelAutoClear();
   state.phase = 'idle';
   setReticle('idle'); applyBracketScale(1.35);
   setStatus('STANDBY');
@@ -405,7 +463,7 @@ $('noCamBtn').addEventListener('click', () => begin(false));
 $('scanBtn').addEventListener('click', (e) => { e.stopPropagation(); scan(); });
 $('app').addEventListener('click', (e) => {
   if (!$('startScreen').hidden) return;
-  if (e.target.closest('#bar') || e.target.closest('#startScreen')) return;
+  if (e.target.closest('#bar') || e.target.closest('#startScreen') || e.target.closest('#collectPanel')) return;
   scan();
 });
 $('switchBtn').addEventListener('click', async (e) => {
@@ -413,6 +471,12 @@ $('switchBtn').addEventListener('click', async (e) => {
   if (state.demo) return;
   state.facing = state.facing === 'environment' ? 'user' : 'environment';
   try { await startCamera(); } catch (err) { $('nocam').hidden = false; $('nocamMsg').textContent = '切換鏡頭失敗'; }
+});
+$('collectBtn').addEventListener('click', (e) => { e.stopPropagation(); openCollection(); });
+$('collectClose').addEventListener('click', (e) => { e.stopPropagation(); closeCollection(); });
+$('collectPanel').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (e.target === $('collectPanel')) closeCollection(); // tap the dark margin around the card
 });
 $('soundBtn').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -438,5 +502,5 @@ layout();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
-window.__scouter = { state, scan, layout };
+window.__scouter = { state, scan, layout, roster, seenChars };
 })();

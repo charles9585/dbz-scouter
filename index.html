@@ -69,6 +69,18 @@
     <button id="scanBtn" class="scanbtn" aria-label="掃描"><span class="ring"></span><span class="core">掃描</span></button>
     <button id="switchBtn" class="sbtn" aria-label="切換前後鏡頭">🔄<span>轉鏡頭</span></button>
     <button id="soundBtn" class="sbtn" aria-pressed="true" aria-label="聲音開關">🔊<span>聲音</span></button>
+    <button id="collectBtn" class="sbtn" aria-label="收集名單" aria-haspopup="dialog">📖<span>收集</span></button>
+  </div>
+
+  <!-- collection list -->
+  <div id="collectPanel" role="dialog" aria-modal="true" aria-label="收集名單" hidden>
+    <div class="collectCard">
+      <div class="collectHead"><h2>收集名單</h2><span id="collectCount">已收集 0／0</span></div>
+      <div id="collectGrid"></div>
+    </div>
+    <div class="collectSide">
+      <button id="collectClose" class="sbtn" aria-label="關閉收集名單">✕<span>關閉</span></button>
+    </div>
   </div>
 
   <div id="rotatePrompt" role="dialog" aria-live="polite">
