@@ -66,9 +66,18 @@
   <svg id="outlineSvg" aria-hidden="true"></svg>
 
   <div id="bar">
-    <button id="switchBtn" class="sbtn" aria-label="切換前後鏡頭">🔄<span>轉鏡頭</span></button>
     <button id="scanBtn" class="scanbtn" aria-label="掃描"><span class="ring"></span><span class="core">掃描</span></button>
+    <button id="switchBtn" class="sbtn" aria-label="切換前後鏡頭">🔄<span>轉鏡頭</span></button>
     <button id="soundBtn" class="sbtn" aria-pressed="true" aria-label="聲音開關">🔊<span>聲音</span></button>
+  </div>
+
+  <div id="rotatePrompt" role="dialog" aria-live="polite">
+    <div class="rotCard">
+      <div class="phoneIcon" aria-hidden="true"><span class="cam"></span><span class="scr"></span><span class="btns"></span></div>
+      <h2>請將手機打橫，<br>鏡頭喺左邊</h2>
+      <p>將手機<b>頂部轉向左邊</b>打橫，後面嘅鏡頭就會喺左邊，<br>右手㩒右邊嘅按鈕時就唔會檔住鏡頭。</p>
+      <p class="small">探測器要用橫向畫面先玩得。</p>
+    </div>
   </div>
 
   <div id="startScreen">
@@ -76,6 +85,7 @@
       <div class="lensIcon" aria-hidden="true"></div>
       <h1>戰鬥力探測器</h1>
       <p>將畫面中央對準目標，<br>㩒一下開始掃描戰鬥力！</p>
+      <p class="rotateTip"><span class="rotIcon" aria-hidden="true">↻</span>請將手機<b>打橫</b>，令<b>鏡頭喺左邊</b><br><small>（手機頂部轉向左邊）</small></p>
       <button id="startBtn" class="primary">▶ 啟動探測器</button>
       <button id="noCamBtn" class="secondary">唔用鏡頭，直接試</button>
       <p id="startMsg" class="msg"></p>

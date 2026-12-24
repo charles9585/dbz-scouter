@@ -1,2 +1,2 @@
-{"name":"戰鬥力探測器","short_name":"探測器","start_url":"./","display":"standalone","orientation":"portrait","background_color":"#031a08","theme_color":"#031a08","lang":"zh-Hant-HK",
+{"name":"戰鬥力探測器","short_name":"探測器","start_url":"./","display":"standalone","orientation":"landscape","background_color":"#031a08","theme_color":"#031a08","lang":"zh-Hant-HK",
 "icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"icon-180.png","sizes":"180x180","type":"image/png"},{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}

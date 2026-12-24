@@ -12,27 +12,29 @@ const state = {
 };
 
 /* ---------------- Lens geometry ----------------
-   Rounded rectangle with the TOP-RIGHT corner cut off diagonally (缺角).
-   Seen from the wearer's side the earpiece is on the left, so the chamfer is on the
-   upper corner away from the earpiece (matches the original design, mirrored for the wearer's view). */
+   Landscape layout: big lens on the left/centre, button column on the right.
+   Rounded rectangle with the BOTTOM-LEFT corner cut off diagonally (缺角), as Charles specified. */
 function lensGeom() {
   const W = window.innerWidth, H = window.innerHeight;
   const portrait = H >= W;
-  const barTop = $('bar').getBoundingClientRect().top;
-  const safeT = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
-  const RATIO = 1.5; // original lens: landscape rounded rectangle, about 1.5 : 1
-  const top = Math.max(safeT, 0) + 8, bottom = barTop - 12;
-  // landscape lens, centred on the screen centre so the reticle stays on the target
-  let w = portrait ? W * 0.94 : Math.min(W * 0.62, H * 1.25);
-  let h = w / RATIO;
-  const maxH = bottom - top;
-  if (h > maxH) { h = maxH; w = h * RATIO; }
-  const x = (W - w) / 2;
-  let y = H / 2 - h / 2;
-  if (y + h > bottom) y = bottom - h;
-  if (y < top) y = top;
-  const r = h * 0.12;   // moderately rounded corners
-  const cut = h * 0.24; // diagonal 缺角 at the top-right
+  const RATIO = 1.9; // wide landscape lens filling the space left of the buttons
+  // right edge stops before the button column
+  const barLeft = $('bar').getBoundingClientRect().left;
+  const cs = getComputedStyle(document.documentElement);
+  const safeL = parseFloat(cs.getPropertyValue('--safe-l')) || 0;
+  const safeT = parseFloat(cs.getPropertyValue('--safe-t')) || 0;
+  const safeB = parseFloat(cs.getPropertyValue('--safe-b')) || 0;
+  const left = Math.max(8, safeL + 6);
+  const right = Math.max(left + 100, barLeft - 12);
+  const top = Math.max(6, safeT + 4), bottom = H - Math.max(6, safeB + 4);
+  let w = right - left, h = bottom - top;
+  if (w / h > RATIO) w = h * RATIO;
+  if (h > w / 1.5) h = w / 1.5; // never taller than a 1.5:1 lens on very narrow screens
+  // placed in the area left of the buttons, vertically centred so the reticle stays mid-screen
+  const x = left + ((right - left) - w) / 2;
+  const y = Math.max(top, Math.min(H / 2 - h / 2, bottom - h));
+  const r = h * 0.11;   // moderately rounded corners
+  const cut = h * 0.24; // diagonal 缺角 at the bottom-left
   return { W, H, x, y, w, h, r, cut, portrait };
 }
 
@@ -41,17 +43,17 @@ function lensPath(L) {
   const R = x + w, B = y + h;
   const k = cut * 0.25; // slight rounding where the chamfer meets the edges
   return [
-    `M ${x + r} ${y}`,
-    `L ${R - cut - k} ${y}`,
-    `Q ${R - cut} ${y} ${R - cut + k * 0.7} ${y + k * 0.7}`,
-    `L ${R - k * 0.7} ${y + cut - k * 0.7}`,
-    `Q ${R} ${y + cut} ${R} ${y + cut + k}`,
-    `L ${R} ${B - r}`,
-    `A ${r} ${r} 0 0 1 ${R - r} ${B}`,
-    `L ${x + r} ${B}`,
-    `A ${r} ${r} 0 0 1 ${x} ${B - r}`,
-    `L ${x} ${y + r}`,
-    `A ${r} ${r} 0 0 1 ${x + r} ${y}`,
+    'M ' + (x + r) + ' ' + y,
+    'L ' + (R - r) + ' ' + y,
+    'A ' + r + ' ' + r + ' 0 0 1 ' + R + ' ' + (y + r),
+    'L ' + R + ' ' + (B - r),
+    'A ' + r + ' ' + r + ' 0 0 1 ' + (R - r) + ' ' + B,
+    'L ' + (x + cut + k) + ' ' + B,
+    'Q ' + (x + cut) + ' ' + B + ' ' + (x + cut - k * 0.7) + ' ' + (B - k * 0.7),
+    'L ' + (x + k * 0.7) + ' ' + (B - cut + k * 0.7),
+    'Q ' + x + ' ' + (B - cut) + ' ' + x + ' ' + (B - cut - k),
+    'L ' + x + ' ' + (y + r),
+    'A ' + r + ' ' + r + ' 0 0 1 ' + (x + r) + ' ' + y,
     'Z'
   ].join(' ');
 }
@@ -114,9 +116,9 @@ function drawDeco(L) {
 let center = { cx: 0, cy: 0, size: 80 };
 function placeReticle(L) {
   const { x, y, w, h, W: W0, H: H0 } = L;
-  // centred on the target at the screen centre (the lens is centred there too)
-  const cx = W0 / 2, cy = H0 / 2;
-  const size = Math.min(w * 0.25, h * 0.28);
+  // centred on the lens centre
+  const cx = x + w / 2, cy = y + h / 2;
+  const size = Math.min(w * 0.2, h * 0.3);
   center = { cx, cy, size };
   const bk = size / 2, arm = size * 0.22;
   const paths = {
@@ -150,26 +152,28 @@ function applyBracketScale(s) {
 function placeText(L) {
   const { x, y, w, h } = L;
   const st = $('status');
-  st.style.left = (x + w * 0.07) + 'px';
-  st.style.top = (y + h * 0.11 - 9) + 'px';
-  st.style.fontSize = Math.round(Math.max(11, Math.min(15, h * 0.058))) + 'px';
+  st.style.left = (x + w * 0.05) + 'px';
+  st.style.top = (y + h * 0.1 - 9) + 'px';
+  st.style.fontSize = Math.round(Math.max(11, Math.min(17, h * 0.045))) + 'px';
   const hint = $('hint');
   hint.style.left = x + 'px'; hint.style.right = 'auto'; hint.style.width = w + 'px'; hint.style.textAlign = 'center';
-  hint.style.fontSize = Math.round(Math.max(12, Math.min(16, h * 0.062))) + 'px';
-  hint.style.top = (y + h * 0.84) + 'px';
-  // readout: compact block along the bottom of the lens, below the reticle
+  hint.style.fontSize = Math.round(Math.max(12, Math.min(18, h * 0.05))) + 'px';
+  hint.style.top = (y + h * 0.86) + 'px';
+  // readout: along the bottom of the lens, starting to the right of the bottom-left chamfer, below the reticle
   const ro = $('readout');
   ro.classList.add('compact');
-  ro.style.left = (x + w * 0.05) + 'px';
-  ro.style.width = (w * 0.88) + 'px';
-  ro.style.maxWidth = (w * 0.88) + 'px';
+  ro.classList.remove('side');
+  const inset = L.cut + h * 0.05;
+  ro.style.left = (x + inset) + 'px';
+  ro.style.width = 'auto';
+  ro.style.maxWidth = (w - inset - w * 0.04) + 'px';
   ro.style.top = 'auto';
-  ro.style.bottom = (L.H - (y + h) + h * 0.035) + 'px';
-  const k = h / 244;
-  $('rLabel').style.fontSize = Math.round(Math.max(10, 12 * k)) + 'px';
-  $('rPower').style.fontSize = Math.round(Math.max(20, Math.min(38, 30 * k))) + 'px';
-  $('rName').style.fontSize = Math.round(Math.max(13, Math.min(22, 18 * k))) + 'px';
-  $('rNote').style.fontSize = Math.round(Math.max(10, Math.min(13, 11 * k))) + 'px';
+  ro.style.bottom = (L.H - (y + h) + h * 0.04) + 'px';
+  const k = h / 360;
+  $('rLabel').style.fontSize = Math.round(Math.max(11, 14 * k)) + 'px';
+  $('rPower').style.fontSize = Math.round(Math.max(22, Math.min(50, 42 * k))) + 'px';
+  $('rName').style.fontSize = Math.round(Math.max(15, Math.min(30, 25 * k))) + 'px';
+  $('rNote').style.fontSize = Math.round(Math.max(10, Math.min(15, 13 * k))) + 'px';
 }
 
 /* ---------------- Camera ---------------- */
@@ -357,8 +361,25 @@ function resetIdle() {
 }
 
 /* ---------------- UI events ---------------- */
+// Best effort: go fullscreen and lock to landscape with the phone top (camera) on the left.
+// Not supported on iPhone Safari, so the rotate prompt is the real fallback.
+async function tryLandscapeLock() {
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen && matchMedia('(pointer: coarse)').matches) {
+      await el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    }
+    const so = screen.orientation;
+    if (so && so.lock) {
+      // landscape-primary = counter-clockwise quarter turn on most phones: top of the phone to the left
+      await so.lock('landscape-primary').catch(() => so.lock('landscape').catch(() => {}));
+    }
+  } catch (e) {}
+}
+
 async function begin(useCam) {
   audio(); // unlock audio on user gesture (iOS)
+  tryLandscapeLock();
   $('startMsg').textContent = '';
   if (useCam) {
     $('startBtn').disabled = true;
@@ -402,6 +423,7 @@ $('soundBtn').addEventListener('click', (e) => {
 });
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(layout, 250));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !$('startScreen').hidden === false && !state.demo && state.stream) {
     const live = state.stream.getVideoTracks().some(t => t.readyState === 'live');
