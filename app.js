@@ -7,7 +7,7 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const state = {
   facing: 'environment', stream: null, mirror: false,
   phase: 'idle', // idle | focusing | scanning | locked
-  lastIdx: -1, sound: true, run: 0, demo: false,
+  lastIdx: -1, lastChar: null, sound: true, run: 0, demo: false,
   L: null, // lens geometry
 };
 
@@ -174,6 +174,7 @@ function placeText(L) {
   $('rPower').style.fontSize = Math.round(Math.max(22, Math.min(50, 42 * k))) + 'px';
   $('rName').style.fontSize = Math.round(Math.max(15, Math.min(30, 25 * k))) + 'px';
   $('rNote').style.fontSize = Math.round(Math.max(10, Math.min(15, 13 * k))) + 'px';
+  if (!$('readout').hidden) fitReadout();
 }
 
 /* ---------------- Camera ---------------- */
@@ -272,12 +273,36 @@ function animateScale(from, to, ms, run) {
   });
 }
 
+const collectOf = (c) => c.collect || c.name;
+// uniform over scan entries; avoid the same character (collection identity) twice in a row when possible
 function pickCharacter() {
   const list = window.SCOUTER_CHARACTERS;
   let i;
-  do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && (i === state.lastIdx || (state.lastIdx >= 0 && list[i].name === list[state.lastIdx].name)));
+  do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && state.lastChar && collectOf(list[i]) === state.lastChar);
   state.lastIdx = i;
+  state.lastChar = collectOf(list[i]);
   return list[i];
+}
+function powerText(c) { return c.display || fmt(c.power); }
+
+// shrink the power text (and long names) so they stay inside the readout / lens
+function fitReadout() {
+  const L = state.L; if (!L) return;
+  const k = L.h / 360;
+  const ro = $('readout');
+  const avail = parseFloat(ro.style.maxWidth) || (L.w * 0.8);
+  const padX = 28;
+  const pw = $('rPower'), lb = $('rLabel');
+  let size = Math.round(Math.max(22, Math.min(50, 42 * k)));
+  pw.style.fontSize = size + 'px';
+  const room = avail - padX - (lb.offsetWidth ? lb.offsetWidth + 10 : 0);
+  while (size > 13 && pw.scrollWidth > room) { size -= 1; pw.style.fontSize = size + 'px'; }
+  const nm = $('rName');
+  let ns = Math.round(Math.max(15, Math.min(30, 25 * k)));
+  nm.style.fontSize = ns + 'px';
+  nm.style.whiteSpace = 'nowrap';
+  const nroom = avail - padX - ($('rNameLabel').offsetWidth + 8);
+  while (ns > 11 && nm.scrollWidth > nroom) { ns -= 1; nm.style.fontSize = ns + 'px'; }
 }
 
 function fmt(n) { return n.toLocaleString('en-US'); }
@@ -285,6 +310,8 @@ function fmt(n) { return n.toLocaleString('en-US'); }
 async function countUp(c, run) {
   const out = $('rPower'); out.classList.add('counting');
   const target = c.power, ms = 900, t0 = performance.now();
+  const finalText = powerText(c);
+  // keep 「約」/「+」 while counting only for plain numbers; show the list wording at the end
   let lastTick = 0;
   return new Promise(res => {
     const step = (now) => {
@@ -292,9 +319,9 @@ async function countUp(c, run) {
       const p = Math.min(1, (now - t0) / ms);
       let v = Math.round(target * (1 - Math.pow(1 - p, 2)));
       if (p < 1 && target > 50) { const mag = Math.pow(10, Math.max(0, String(target).length - 3)); v = Math.round(v / mag) * mag; }
-      out.textContent = (c.prefix ? c.prefix + ' ' : '') + fmt(v);
+      out.textContent = fmt(v);
       if (now - lastTick > 70) { playTick(); lastTick = now; }
-      if (p < 1) requestAnimationFrame(step); else { out.textContent = (c.prefix ? c.prefix + ' ' : '') + fmt(target); out.classList.remove('counting'); res(); }
+      if (p < 1) requestAnimationFrame(step); else { out.textContent = finalText; out.classList.remove('counting'); fitReadout(); res(); }
     };
     requestAnimationFrame(step);
   });
@@ -305,6 +332,7 @@ async function scan() {
   audio();
   const run = ++state.run;
   cancelAutoClear();
+  clearOverload();
   $('readout').hidden = true; $('readout').classList.remove('show');
   $('hint').hidden = true;
   $('scanBtn').disabled = true;
@@ -339,16 +367,181 @@ async function scan() {
   // 4. 戰鬥力 + 名稱
   const c = pickCharacter();
   const ro = $('readout');
-  $('rPower').textContent = '0';
-  $('rName').textContent = c.name + (c.alt ? '（' + c.alt + '）' : '');
+  $('rName').textContent = c.name;
   $('rNote').textContent = c.form || '';
+  markSeen(collectOf(c)); // collected as soon as the result appears (forms count for the base character)
+  if (c.overload) {
+    await overload(c, run);
+    return;
+  }
+  ro.classList.remove('overload', 'boom');
+  $('rLabel').textContent = '戰鬥力';
+  $('rPower').textContent = '0';
   ro.hidden = false; ro.classList.add('show');
-  markSeen(c.name); // collected as soon as the result appears
+  fitReadout();
   await countUp(c, run);
   if (run !== state.run) return;
   setStatus('LOCKED　已鎖定', true);
   $('scanBtn').disabled = false;
   $('hint').hidden = true;
+  scheduleAutoClear(run);
+}
+
+/* ---------------- Overload explosion (v6) ----------------
+   Entries without a displayable battle power: after lock the readout shows racing / glitching numbers,
+   rapid warning beeps, then the lens flashes, cracks and throws shards + smoke, with 「超載」.
+   When the explosion has finished, the normal 5 s hold -> 5 blinks -> idle runs; idle clears the damage. */
+const OVERLOAD_RACE_MS = 1500, OVERLOAD_BOOM_MS = 1500;
+let fxTimers = [], fxNodes = [], glitchInt = null;
+
+function playOverloadSound(run) {
+  if (!state.sound || !audio()) return;
+  const t0 = actx.currentTime + 0.02;
+  // warning: accelerating high double-beeps, rising in pitch
+  let t = t0; const end = t0 + OVERLOAD_RACE_MS / 1000;
+  while (t < end) {
+    const p = (t - t0) / (end - t0);
+    const f = 1500 + p * 1900;
+    beep(t, f, 0.045, 0.13, 'square');
+    beep(t + 0.055, f * 1.06, 0.04, 0.1, 'square');
+    t += 0.2 - p * 0.13;
+  }
+  // explosion: noise burst + low boom + crackle
+  const tb = end;
+  const n = Math.floor(actx.sampleRate * 1.1), buf = actx.createBuffer(1, n, actx.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) { const e = i / n; ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - e, 2.2) * (Math.random() < 0.02 ? 1.6 : 1); }
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5200, tb); lp.frequency.exponentialRampToValueAtTime(300, tb + 1.0);
+  const ng = actx.createGain(); ng.gain.setValueAtTime(0.9, tb); ng.gain.exponentialRampToValueAtTime(0.001, tb + 1.1);
+  src.connect(lp).connect(ng).connect(actx.destination); src.start(tb);
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(140, tb); o.frequency.exponentialRampToValueAtTime(32, tb + 0.7);
+  og.gain.setValueAtTime(0.7, tb); og.gain.exponentialRampToValueAtTime(0.001, tb + 0.8);
+  o.connect(og).connect(actx.destination); o.start(tb); o.stop(tb + 0.85);
+  fxNodes.push(src, o);
+}
+function stopFxSound() {
+  fxNodes.forEach(n => { try { n.stop(); } catch (e) {} });
+  fxNodes = [];
+}
+
+function buildCracks() {
+  const L = state.L, svg = $('cracks');
+  svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
+  svg.innerHTML = '';
+  // impact point: upper-middle of the lens, away from the readout at the bottom
+  const ix = L.x + L.w * 0.56, iy = L.y + L.h * 0.36;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const g = el('g', {});
+  const rays = 11;
+  const ends = [];
+  for (let i = 0; i < rays; i++) {
+    const a = (i / rays) * Math.PI * 2 + rnd(-0.18, 0.18);
+    const len = Math.min(L.w, L.h) * rnd(0.42, 0.78);
+    let px = ix, py = iy, d = `M ${px.toFixed(1)} ${py.toFixed(1)}`;
+    const segs = 4;
+    for (let sgm = 1; sgm <= segs; sgm++) {
+      const aa = a + rnd(-0.25, 0.25), ll = len / segs;
+      px += Math.cos(aa) * ll; py += Math.sin(aa) * ll;
+      d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+      if (sgm === 2 && i % 2 === 0) { // small branch
+        const ba = aa + rnd(0.5, 1.0) * (i % 4 < 2 ? 1 : -1), bl = ll * rnd(0.5, 0.9);
+        g.appendChild(el('path', { d: `M ${px.toFixed(1)} ${py.toFixed(1)} L ${(px + Math.cos(ba) * bl).toFixed(1)} ${(py + Math.sin(ba) * bl).toFixed(1)}`, class: 'crack thin' }));
+      }
+    }
+    ends.push({ a, x: px, y: py });
+    g.appendChild(el('path', { d, class: 'crack' }));
+  }
+  // concentric rings joining the rays
+  for (const rr of [0.10, 0.22]) {
+    let d = '';
+    ends.forEach((e, i) => {
+      const rad = Math.min(L.w, L.h) * rr * rnd(0.85, 1.15);
+      const x = ix + Math.cos(e.a) * rad, y = iy + Math.sin(e.a) * rad;
+      d += (i ? ' L ' : 'M ') + x.toFixed(1) + ' ' + y.toFixed(1);
+    });
+    d += ' Z';
+    g.appendChild(el('path', { d, class: 'crack thin' }));
+  }
+  svg.appendChild(g);
+  // shards flying out from the impact
+  const sh = $('shards'); sh.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const p = document.createElement('i');
+    const a = Math.random() * Math.PI * 2, dist = Math.min(L.w, L.h) * rnd(0.25, 0.7);
+    const sz = rnd(14, 34) * Math.max(0.7, L.h / 360);
+    p.style.left = ix + 'px'; p.style.top = iy + 'px';
+    p.style.width = sz + 'px'; p.style.height = sz * rnd(0.5, 1) + 'px';
+    p.style.setProperty('--dx', (Math.cos(a) * dist).toFixed(1) + 'px');
+    p.style.setProperty('--dy', (Math.sin(a) * dist + dist * 0.35).toFixed(1) + 'px');
+    p.style.setProperty('--rot', Math.round(rnd(-540, 540)) + 'deg');
+    p.style.animationDelay = Math.round(rnd(0, 120)) + 'ms';
+    sh.appendChild(p);
+  }
+  const sm = $('smoke'); sm.innerHTML = '';
+  for (let i = 0; i < 7; i++) {
+    const p = document.createElement('i');
+    const sz = Math.min(L.w, L.h) * rnd(0.22, 0.42);
+    p.style.width = p.style.height = sz + 'px';
+    p.style.left = (ix - sz / 2 + rnd(-L.w * 0.08, L.w * 0.08)) + 'px';
+    p.style.top = (iy - sz / 2 + rnd(-L.h * 0.06, L.h * 0.06)) + 'px';
+    p.style.animationDelay = Math.round(rnd(0, 250)) + 'ms';
+    sm.appendChild(p);
+  }
+}
+
+function clearOverload() {
+  fxTimers.forEach(clearTimeout); fxTimers = [];
+  if (glitchInt) { clearInterval(glitchInt); glitchInt = null; }
+  stopFxSound();
+  lens.classList.remove('overload', 'boom', 'broken');
+  ['cracks', 'shards', 'smoke', 'flashFx'].forEach(id => { const e = $(id); e.classList.remove('on'); });
+}
+
+function glitchText() {
+  const digits = Math.random() < 0.5 ? 7 : 9;
+  let s = '';
+  for (let i = 0; i < digits; i++) s += Math.floor(Math.random() * 10);
+  return Number(s).toLocaleString('en-US');
+}
+
+async function overload(c, run) {
+  const ro = $('readout');
+  state.phase = 'overload';
+  clearOverload();
+  lens.classList.add('overload');
+  ro.classList.remove('boom'); ro.classList.add('overload');
+  $('rLabel').textContent = '戰鬥力';
+  $('rPower').textContent = '0';
+  ro.hidden = false; ro.classList.add('show');
+  fitReadout();
+  $('scanBtn').disabled = false; // rescanning is allowed during the explosion
+  playOverloadSound(run);
+  // racing numbers, getting faster and more erratic
+  glitchInt = setInterval(() => {
+    if (run !== state.run) return;
+    $('rPower').textContent = glitchText();
+    ro.classList.toggle('glitchShift', Math.random() < 0.5);
+    if (Math.random() < 0.3) playTick();
+  }, 55);
+  setStatus('WARNING　警告', true);
+  await sleep(OVERLOAD_RACE_MS);
+  if (run !== state.run) return;
+  if (glitchInt) { clearInterval(glitchInt); glitchInt = null; }
+  ro.classList.remove('glitchShift');
+
+  // BOOM
+  buildCracks();
+  lens.classList.add('boom', 'broken');
+  ['cracks', 'shards', 'smoke', 'flashFx'].forEach(id => $(id).classList.add('on'));
+  ro.classList.add('boom');
+  $('rLabel').textContent = '⚠ 超載';
+  $('rPower').textContent = 'ERROR';
+  setStatus('OVERLOAD　超載爆炸', true);
+  fxTimers.push(setTimeout(() => { if (run === state.run) lens.classList.remove('boom'); }, 700));
+  await sleep(OVERLOAD_BOOM_MS);
+  if (run !== state.run) return;
+  // explosion finished: hold 5 s, blink 5 times, back to idle (which repairs the lens)
   scheduleAutoClear(run);
 }
 
@@ -373,14 +566,29 @@ function scheduleAutoClear(run) {
 
 /* ---------------- Collection (v5) ---------------- */
 const SEEN_KEY = 'dbz-scouter-seen-v1';
-function roster() { // unique characters, in the order they first appear in the data
+function roster() { // unique characters (forms folded into the base character), in the order they first appear in the data
   const seen = new Set(), out = [];
-  for (const c of window.SCOUTER_CHARACTERS) if (!seen.has(c.name)) { seen.add(c.name); out.push(c); }
+  for (const c of window.SCOUTER_CHARACTERS) { const n = collectOf(c); if (!seen.has(n)) { seen.add(n); out.push({ name: n }); } }
   return out;
 }
+// v5 used Hong Kong names; map them to the names in Charles's 2026-12-26 list so progress is kept
+const NAME_MIGRATION = {
+  '笛子魔童': '比克（短笛）', '笛子魔童（比克）': '比克（短笛）',
+  '無限': '克林', '無限（克林）': '克林',
+  '阿樂': '飲茶（樂平）', '阿樂（樂平）': '飲茶（樂平）',
+  '培植人': '栽培人', '培植人（栽培人）': '栽培人',
+  '比達': '貝吉塔', '喬依': '邱夷', '尼路': '內魯', '傑紐隊長': '基紐隊長', '菲利': '弗利沙',
+};
 function loadSeen() {
-  try { const a = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'); return new Set(Array.isArray(a) ? a : []); }
-  catch (e) { return new Set(); }
+  try {
+    const a = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]');
+    if (!Array.isArray(a)) return new Set();
+    const valid = new Set(roster().map(c => c.name));
+    const mapped = a.map(n => NAME_MIGRATION[n] || n).filter(n => valid.has(n));
+    const set = new Set(mapped);
+    if (JSON.stringify([...set]) !== JSON.stringify(a)) { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...set])); } catch (e) {} }
+    return set;
+  } catch (e) { return new Set(); }
 }
 const seenChars = loadSeen();
 function markSeen(name) {
@@ -398,7 +606,7 @@ function renderCollection() {
     d.className = 'cItem ' + (got ? 'seen' : 'unseen');
     d.dataset.name = c.name;
     if (got) { const m = document.createElement('span'); m.className = 'mk'; m.textContent = '✓'; d.appendChild(m); }
-    const t = document.createElement('span'); t.textContent = c.name + (c.alt ? '（' + c.alt + '）' : ''); d.appendChild(t);
+    const t = document.createElement('span'); t.textContent = c.name; d.appendChild(t);
     grid.appendChild(d);
   }
   $('collectCount').textContent = '已收集 ' + n + '／' + list.length;
@@ -409,11 +617,14 @@ function closeCollection() { $('collectPanel').hidden = true; }
 function resetIdle() {
   state.run++;
   cancelAutoClear();
+  clearOverload();
   state.phase = 'idle';
   setReticle('idle'); applyBracketScale(1.35);
   setStatus('STANDBY');
   lens.classList.remove('scanning', 'locked');
   $('readout').hidden = true;
+  $('readout').classList.remove('overload', 'boom');
+  $('rLabel').textContent = '戰鬥力';
   $('hint').textContent = '㩒一下畫面開始掃描'; $('hint').hidden = false;
   $('scanBtn').disabled = false;
 }
